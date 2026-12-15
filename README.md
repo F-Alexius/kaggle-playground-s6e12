@@ -1,0 +1,53 @@
+# Kaggle Playground Series S6E12: Predicting Employee Attrition
+
+Reproducible LightGBM baseline and single-variable ablation experiments for [Playground Series - Season 6, Episode 12 (Predicting Employee Attrition)](https://www.kaggle.com/competitions/playground-series-s6e12).
+
+## Overview
+
+- **Task**: Binary classification (`attrition`: `'Yes'` → `1`, `'No'` → `0`)
+- **Evaluation Metric**: Area Under the ROC Curve (**ROC AUC**)
+- **Dataset Summary**:
+  - `train.csv`: `699,689` rows × `29` columns (`27` features after dropping `id` and `attrition`, `0` missing values, positive rate `'Yes'` = `17.79%`)
+  - `test.csv`: `299,867` rows × `28` columns (`0` missing values)
+
+## Validation & Anti-Leakage Design
+
+- **Split**: `StratifiedKFold(n_splits=5, shuffle=True, random_state=45)` to preserve the `17.79%` attrition rate across all 5 folds and keep validation splits identical across experiments.
+- **Categorical Encoding**: The 6 categorical columns (`gender`, `marital_status`, `education_level`, `department`, `job_role`, `work_mode`) are cast using `pd.CategoricalDtype` fitted strictly on the training set before CV/test inference.
+- **Test Inference**: 5-fold averaged probability predictions (`model.predict_proba(X_test)[:, 1]`).
+
+## Ablation Study
+
+All experiments lock the exact same 5-fold stratified split (`random_state=45`) and change only **one variable** per iteration:
+
+| Version | Script | Single Change | 5-Fold Mean CV (`ROC AUC`) | Overall OOF | Public LB | Decision |
+|---|---|---|---:|---:|---:|---|
+| `v0` | `baseline_v0.py` | Drop `id` + all 27 raw features (6 categorical) + default `LGBMClassifier` | `0.834679` | `0.834666` | `0.83633` | Baseline (Kept) |
+| `v1` | `exp_v1.py` | `v0` + single feature `burnout_minus_engagement = burnout_score - engagement_score` | `0.834251` (`-0.000428`, 0/5 folds) | `0.834242` | — | **Deleted** (ranked #1 in gain `563,331` yet hurt all 5 folds) |
+| `v2` | `exp_v2.py` | Revert `v1` + `n_estimators=1000, learning_rate=0.05` + `early_stopping(50)` (`best_iter`: 271–341) | **`0.834995`** (`+0.000316`, 5/5 folds) | **`0.834984`** | **`0.83657`** (`+0.00024`) | **Kept (Best)** |
+
+## Key Engineering Takeaways
+
+1. **CV–LB Alignment**: Local 5-fold CV gains (`+0.000316`) translated directly into Public LB gains (`+0.00024`), confirming zero data leakage and aligned validation.
+2. **High Feature Gain != Better CV**: In `v1`, `burnout_minus_engagement` ranked #1 in split gain (`563,331`) by greedily replacing splits on `burnout_score` and `engagement_score`, yet degraded every single fold (`0/5` wins). Always decide by controlled CV ablation, not gain rank alone.
+3. **Capacity + Early Stopping**: The default 100 trees in `v0` underfit ~700k rows; lowering `learning_rate` to `0.05` with `early_stopping(50)` converged cleanly around `271–341` trees across folds.
+
+## Project Structure
+
+```text
+kaggle_s6e12/
+├── .gitignore          # Excludes data/, submissions/, *.csv, *.zip, caches
+├── README.md           # Project overview & ablation log
+├── requirements.txt    # Minimal dependencies
+├── baseline_v0.py      # 5-fold LightGBM baseline (CV 0.834679 / LB 0.83633)
+├── exp_v1.py           # Rejected feature ablation (CV 0.834251)
+└── exp_v2.py           # Best tuned LightGBM + early stopping (CV 0.834995 / LB 0.83657)
+```
+
+## Quick Reproduce
+
+```bash
+pip install -r requirements.txt
+# Download Kaggle S6E12 CSVs into ./data/
+python exp_v2.py
+```
