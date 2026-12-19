@@ -26,15 +26,17 @@ All experiments lock the exact same 5-fold stratified split (`random_state=45`) 
 | `v1` | `exp_v1.py` | `v0` + single feature `burnout_minus_engagement = burnout_score - engagement_score` | `0.834251` (`-0.000428`, 0/5 folds) | `0.834242` | — | **Deleted** (ranked #1 in gain `563,331` yet hurt all 5 folds) |
 | `v2` | `exp_v2.py` | Revert `v1` + `n_estimators=1000, learning_rate=0.05` + `early_stopping(50)` (`best_iter`: 271–341) | `0.834995` (`+0.000316`, 5/5 folds) | `0.834984` | `0.83657` (`+0.00024`) | Kept |
 | `v3` | `exp_v3.py` | `v2` + `colsample_bytree=0.7` (`best_iter`: 256–384) | `0.835178` (`+0.000183` vs `v2`) | `0.835166` | `0.83661` (`+0.00004`) | Kept |
-| `v4` | `exp_v4.py` | `v3` + `subsample=0.75, subsample_freq=1` (`best_iter`: 336–414) | **`0.835303`** (`+0.000125` vs `v3`, 5/5 folds) | **`0.835292`** | **`0.83688`** (`+0.00027`) | **Kept (Best)** |
+| `v4` | `exp_v4.py` | `v3` + `subsample=0.75, subsample_freq=1` (`best_iter`: 336–414) | `0.835303` (`+0.000125` vs `v3`, 5/5 folds) | `0.835292` | `0.83688` (`+0.00027`) | Kept |
+| `v5` | `exp_v5.py` | `v4` + `min_child_samples=200` (`best_iter`: 279–417) | **`0.835406`** (`+0.000103` vs `v4`, 4/5 folds) | **`0.835394`** | **`0.83696`** (`+0.00008`) | **Kept (Best)** |
 
 ## Key Engineering Takeaways
 
-1. **CV–LB Alignment**: Local 5-fold CV gains (`v0 -> v2`: `+0.000316`; `v2 -> v3`: `+0.000183`; `v3 -> v4`: `+0.000125`) consistently translated into Public LB gains (`0.83633 -> 0.83657 -> 0.83661 -> 0.83688`), confirming zero data leakage and reliable validation.
+1. **CV–LB Alignment**: Local 5-fold CV gains (`v0 -> v2`: `+0.000316`; `v2 -> v3`: `+0.000183`; `v3 -> v4`: `+0.000125`; `v4 -> v5`: `+0.000103`) consistently translated into Public LB gains (`0.83633 -> 0.83657 -> 0.83661 -> 0.83688 -> 0.83696`), confirming zero data leakage and reliable validation.
 2. **High Feature Gain != Better CV**: In `v1`, `burnout_minus_engagement` ranked #1 in split gain (`563,331`) by greedily replacing splits on `burnout_score` and `engagement_score`, yet degraded every single fold (`0/5` wins). Always decide by controlled CV ablation, not gain rank alone.
 3. **Capacity + Early Stopping**: The default 100 trees in `v0` underfit ~700k rows; lowering `learning_rate` to `0.05` with `early_stopping(50)` converged cleanly around `271–341` trees across folds.
 4. **Feature Subsampling (`colsample_bytree=0.7`)**: Because two features (`engagement_score`, `burnout_score`) dominated split gain by ~10x, hiding 30% of columns per tree reduced tree correlation, increased convergence depth slightly (`256–384` trees), and lifted both 5-fold CV (`+0.000183`) and Public LB (`+0.00004`).
 5. **Row Subsampling (`subsample=0.75, subsample_freq=1`)**: Pairing row subsampling with `subsample_freq=1` (otherwise LightGBM defaults to `0` and silently disables bagging) further reduced variance across trees, extended convergence to `336–414` trees, and beat `v3` on all 5 folds (`+0.000125` Mean CV, `+0.000126` OOF, and `+0.00027` Public LB to `0.83688`).
+6. **Leaf Size Regularization (`min_child_samples=200`)**: With ~560k training rows per fold, raising the minimum leaf sample threshold from LightGBM's default `20` to `200` prevented tiny coincidental leaves from overfitting, winning `4/5` folds and pushing 5-fold Mean CV past `0.8354` (`0.835406`, `+0.000103` vs `v4`; OOF `0.835394`, `+0.000102`; Public LB `0.83696`, `+0.00008`).
 
 ## Project Structure
 
@@ -47,7 +49,8 @@ kaggle_s6e12/
 ├── exp_v1.py           # Rejected feature ablation (CV 0.834251)
 ├── exp_v2.py           # Tuned LightGBM + early stopping (CV 0.834995 / LB 0.83657)
 ├── exp_v3.py           # LightGBM + colsample_bytree=0.7 (CV 0.835178 / LB 0.83661)
-└── exp_v4.py           # Best LightGBM + subsample=0.75, subsample_freq=1 (CV 0.835303 / LB 0.83688)
+├── exp_v4.py           # LightGBM + subsample=0.75, subsample_freq=1 (CV 0.835303 / LB 0.83688)
+└── exp_v5.py           # Best LightGBM + min_child_samples=200 (CV 0.835406 / LB 0.83696)
 ```
 
 ## Quick Reproduce
@@ -55,5 +58,5 @@ kaggle_s6e12/
 ```bash
 pip install -r requirements.txt
 # Download Kaggle S6E12 CSVs into ./data/
-python exp_v4.py
+python exp_v5.py
 ```
