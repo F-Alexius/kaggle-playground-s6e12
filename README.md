@@ -28,7 +28,8 @@ All experiments lock the exact same 5-fold stratified split (`random_state=45`) 
 | `v3` | `exp_v3.py` | `v2` + `colsample_bytree=0.7` (`best_iter`: 256–384) | `0.835178` (`+0.000183` vs `v2`) | `0.835166` | `0.83661` (`+0.00004`) | Kept |
 | `v4` | `exp_v4.py` | `v3` + `subsample=0.75, subsample_freq=1` (`best_iter`: 336–414) | `0.835303` (`+0.000125` vs `v3`, 5/5 folds) | `0.835292` | `0.83688` (`+0.00027`) | Kept |
 | `v5` | `exp_v5.py` | `v4` + `min_child_samples=200` (`best_iter`: 279–417) | `0.835406` (`+0.000103` vs `v4`, 4/5 folds) | `0.835394` | `0.83696` (`+0.00008`) | Kept |
-| `v6` | `exp_v6.py` | `v5` + `reg_lambda=20` (`best_iter`: 326–463) | **`0.835537`** (`+0.000131` vs `v5`, 5/5 folds) | **`0.835528`** | **`0.83705`** (`+0.00009`) | **Kept (Best)** |
+| `v6` | `exp_v6.py` | `v5` + `reg_lambda=20` (`best_iter`: 326–463) | `0.835537` (`+0.000131` vs `v5`, 5/5 folds) | `0.835528` | `0.83705` (`+0.00009`) | Kept |
+| `v7` | `exp_v7.py` | `v6` + `num_leaves=20` (`best_iter`: 425–720) | **`0.835643`** (`+0.000106` vs `v6`, 4/5 folds) | **`0.835636`** | Pending | **Kept (Best)** |
 
 ## Key Engineering Takeaways
 
@@ -39,6 +40,7 @@ All experiments lock the exact same 5-fold stratified split (`random_state=45`) 
 5. **Row Subsampling (`subsample=0.75, subsample_freq=1`)**: Pairing row subsampling with `subsample_freq=1` (otherwise LightGBM defaults to `0` and silently disables bagging) further reduced variance across trees, extended convergence to `336–414` trees, and beat `v3` on all 5 folds (`+0.000125` Mean CV, `+0.000126` OOF, and `+0.00027` Public LB to `0.83688`).
 6. **Leaf Size Regularization (`min_child_samples=200`)**: With ~560k training rows per fold, raising the minimum leaf sample threshold from LightGBM's default `20` to `200` prevented tiny coincidental leaves from overfitting, winning `4/5` folds and pushing 5-fold Mean CV past `0.8354` (`0.835406`, `+0.000103` vs `v4`; OOF `0.835394`, `+0.000102`; Public LB `0.83696`, `+0.00008`).
 7. **L2 Leaf Weight Regularization (`reg_lambda=20`)**: Adding L2 penalty on top of `v5` damped extreme leaf predictions on noisier/smaller leaves while barely affecting large high-confidence leaves, smoothly extending convergence (`326–463` trees) and beating `v5` on all 5 folds (`5/5` wins) to reach 5-fold Mean CV `0.835537` (`+0.000131`), Overall OOF `0.835528` (`+0.000134`), and Public LB `0.83705` (`+0.00009`, breaking `0.837`).
+8. **Tree Complexity Control (`num_leaves=20`)**: Tightening LightGBM's maximum leaves per tree from default `31` to `20` on top of `v6` prevented individual trees from overfitting fine noise splits while allowing boosting to relay further (`best_iter`: `425–720`, well under the `1000` cap), winning `4/5` folds and lifting 5-fold Mean CV past `0.8356` (`0.835643`, `+0.000106` vs `v6`) and Overall OOF to `0.835636` (`+0.000108`).
 
 ## Project Structure
 
@@ -53,7 +55,8 @@ kaggle_s6e12/
 ├── exp_v3.py           # LightGBM + colsample_bytree=0.7 (CV 0.835178 / LB 0.83661)
 ├── exp_v4.py           # LightGBM + subsample=0.75, subsample_freq=1 (CV 0.835303 / LB 0.83688)
 ├── exp_v5.py           # LightGBM + min_child_samples=200 (CV 0.835406 / LB 0.83696)
-└── exp_v6.py           # Best LightGBM + reg_lambda=20 (CV 0.835537 / LB 0.83705, 5/5 folds won)
+├── exp_v6.py           # LightGBM + reg_lambda=20 (CV 0.835537 / LB 0.83705)
+└── exp_v7.py           # Best LightGBM + num_leaves=20 (CV 0.835643, 4/5 folds won)
 ```
 
 ## Quick Reproduce
@@ -61,5 +64,5 @@ kaggle_s6e12/
 ```bash
 pip install -r requirements.txt
 # Download Kaggle S6E12 CSVs into ./data/
-python exp_v6.py
+python exp_v7.py
 ```
