@@ -29,8 +29,9 @@ All experiments lock the exact same 5-fold stratified split (`random_state=45`) 
 | `v4` | `exp_v4.py` | `v3` + `subsample=0.75, subsample_freq=1` (`best_iter`: 336–414) | `0.835303` (`+0.000125` vs `v3`, 5/5 folds) | `0.835292` | `0.83688` (`+0.00027`) | Kept |
 | `v5` | `exp_v5.py` | `v4` + `min_child_samples=200` (`best_iter`: 279–417) | `0.835406` (`+0.000103` vs `v4`, 4/5 folds) | `0.835394` | `0.83696` (`+0.00008`) | Kept |
 | `v6` | `exp_v6.py` | `v5` + `reg_lambda=20` (`best_iter`: 326–463) | `0.835537` (`+0.000131` vs `v5`, 5/5 folds) | `0.835528` | `0.83705` (`+0.00009`) | Kept |
-| `v7` | `exp_v7.py` | `v6` + `num_leaves=20` (`best_iter`: 425–720) | `0.835643` (`+0.000106` vs `v6`, 4/5 folds) | `0.835636` | **`0.83713`** (`+0.00008`) | Kept (Best LB) |
-| `v8` | `exp_v8.py` | `v7` + `reg_alpha=5` (tested `3/5/10`; `best_iter`: 433–549) | **`0.835678`** (`+0.000035` vs `v7`, 3/5 folds) | **`0.835669`** | `0.83708` (`-0.00005`) | **Kept (Best CV; regularization plateau reached)** |
+| `v7` | `exp_v7.py` | `v6` + `num_leaves=20` (`best_iter`: 425–720) | `0.835643` (`+0.000106` vs `v6`, 4/5 folds) | `0.835636` | `0.83713` (`+0.00008`) | Kept |
+| `v8` | `exp_v8.py` | `v7` + `reg_alpha=5` (tested `3/5/10`; `best_iter`: 433–549) | `0.835678` (`+0.000035` vs `v7`, 3/5 folds) | `0.835669` | `0.83708` (`-0.00005`) | Kept (Single-model plateau) |
+| `v9` | `exp_v9.py` | Same 5-fold `seed=45` heterogeneous OOF blend: `0.459 LGB_v8` + `0.484 XGB_gpu` + `0.057 MLP` (`HGB` weight `0.000`; Nested CV `0.835862`) | **`0.835864`** (`+0.000186` vs `v8`, **5/5 folds**) | **`0.835855`** | **`0.83714`** (`+0.00006` vs `v8`, `+0.00001` vs `v7`) | **Kept (New Best CV & Best LB)** |
 
 ## Key Engineering Takeaways
 
@@ -42,13 +43,14 @@ All experiments lock the exact same 5-fold stratified split (`random_state=45`) 
 6. **Leaf Size Regularization (`min_child_samples=200`)**: With ~560k training rows per fold, raising the minimum leaf sample threshold from LightGBM's default `20` to `200` prevented tiny coincidental leaves from overfitting, winning `4/5` folds and pushing 5-fold Mean CV past `0.8354` (`0.835406`, `+0.000103` vs `v4`; OOF `0.835394`, `+0.000102`; Public LB `0.83696`, `+0.00008`).
 7. **L2 Leaf Weight Regularization (`reg_lambda=20`)**: Adding L2 penalty on top of `v5` damped extreme leaf predictions on noisier/smaller leaves while barely affecting large high-confidence leaves, smoothly extending convergence (`326–463` trees) and beating `v5` on all 5 folds (`5/5` wins) to reach 5-fold Mean CV `0.835537` (`+0.000131`), Overall OOF `0.835528` (`+0.000134`), and Public LB `0.83705` (`+0.00009`, breaking `0.837`).
 8. **Tree Complexity Control (`num_leaves=20`)**: Tightening LightGBM's maximum leaves per tree from default `31` to `20` on top of `v6` prevented individual trees from overfitting fine noise splits while allowing boosting to relay further (`best_iter`: `425–720`, well under the `1000` cap), winning `4/5` folds and lifting 5-fold Mean CV past `0.8356` (`0.835643`, `+0.000106` vs `v6`), Overall OOF to `0.835636` (`+0.000108`), and Public LB to `0.83713` (`+0.00008`, breaking `0.8371`).
-9. **L1 Leaf Weight Regularization (`reg_alpha=5`) & Diminishing Returns**: Testing `reg_alpha` across `3 / 5 / 10` on top of `v7` produced a clean sweet spot at `reg_alpha=5` (`0.835632` at `3`, **`0.835678`** at `5`, `0.835653` at `10`), nudging 5-fold Mean CV (`+0.000035`, `3/5` folds won) and Overall OOF (`0.835669`, `+0.000033`) to new highs while Public LB dipped slightly (`0.83708`, `-0.00005`). Together with the small `+0.000035` delta, this marks the regularization plateau for a single LightGBM model—future gains should come from model diversity (e.g., CatBoost/XGBoost ensembling) or validated feature engineering rather than stacking more tree regularization.
+9. **L1 Leaf Weight Regularization (`reg_alpha=5`) & Diminishing Returns**: Testing `reg_alpha` across `3 / 5 / 10` on top of `v7` produced a clean sweet spot at `reg_alpha=5` (`0.835632` at `3`, `0.835678` at `5`, `0.835653` at `10`), nudging 5-fold Mean CV (`+0.000035`, `3/5` folds won) and Overall OOF (`0.835669`, `+0.000033`) to new highs while Public LB dipped slightly (`0.83708`, `-0.00005`). Together with the small `+0.000035` delta, this marks the regularization plateau for a single LightGBM model.
+10. **Heterogeneous Multi-Model Blending Breaks the Plateau (`v9`)**: Locking the exact same 5 folds (`seed=45`) and caching OOF/test predictions for four model families (`LGB_v8` `0.835678`, GPU depth-wise `XGB_v9` `0.835688`, `sklearn HGB_v9` `0.835163`, and leak-free in-fold standardized `MLP_v9` neural net `0.831277`) confirmed "strength + diversity" in action: `HGB_v9` had a much higher standalone score than `MLP_v9` yet received `0.000` weight due to high tree-to-tree correlation (`0.9969`), while `MLP_v9` (lowest correlation `0.9798`) earned `5.7%` weight and lifted `LGB + XGB` (`0.835846`, `+0.000168`) further to **`0.835864` (`+0.000186` vs `v8`, 5/5 folds won; OOF `0.835855`)** and a new high **Public LB `0.83714`** (`+0.00006` vs `v8`, `+0.00001` vs `v7`). Nested out-of-fold weight verification (`0.835862`) confirmed zero weight overfitting.
 
 ## Project Structure
 
 ```text
 kaggle_s6e12/
-├── .gitignore          # Excludes data/, submissions/, *.csv, *.zip, caches
+├── .gitignore          # Excludes data/, submissions/, oof_cache/, *.csv, *.zip, *.npy, caches
 ├── README.md           # Project overview & ablation log
 ├── requirements.txt    # Minimal dependencies
 ├── baseline_v0.py      # 5-fold LightGBM baseline (CV 0.834679 / LB 0.83633)
@@ -58,8 +60,9 @@ kaggle_s6e12/
 ├── exp_v4.py           # LightGBM + subsample=0.75, subsample_freq=1 (CV 0.835303 / LB 0.83688)
 ├── exp_v5.py           # LightGBM + min_child_samples=200 (CV 0.835406 / LB 0.83696)
 ├── exp_v6.py           # LightGBM + reg_lambda=20 (CV 0.835537 / LB 0.83705)
-├── exp_v7.py           # LightGBM + num_leaves=20 (CV 0.835643 / Best LB 0.83713, 4/5 folds won)
-└── exp_v8.py           # Best CV LightGBM + reg_alpha=5 (CV 0.835678 / LB 0.83708, 3/5 folds won)
+├── exp_v7.py           # LightGBM + num_leaves=20 (CV 0.835643 / LB 0.83713, 4/5 folds won)
+├── exp_v8.py           # Best single-model LightGBM + reg_alpha=5 (CV 0.835678 / LB 0.83708)
+└── exp_v9.py           # Best CV & LB heterogeneous blend: LGB_v8 + XGB_gpu + MLP (CV 0.835864 / LB 0.83714)
 ```
 
 ## Quick Reproduce
@@ -67,5 +70,5 @@ kaggle_s6e12/
 ```bash
 pip install -r requirements.txt
 # Download Kaggle S6E12 CSVs into ./data/
-python exp_v8.py
+python exp_v9.py
 ```

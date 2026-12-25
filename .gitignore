@@ -1,8 +1,10 @@
-# Kaggle datasets & outputs (never push large CSV/ZIP files to GitHub)
+# Kaggle datasets & outputs (never push large CSV/ZIP/NPY files to GitHub)
 data/
 submissions/
+oof_cache/
 *.csv
 *.zip
+*.npy
 
 # Python / Virtual environments / IDE
 __pycache__/
